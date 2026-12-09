@@ -1,98 +1,132 @@
-// stores/todo.ts
-// Pinia: реактивное состояние + вызовы сценариев.
-// Важно: задачи НЕ персистятся через pinia-plugin-persistedstate — их хранит репозиторий.
+/**
+ * Presentation: состояние интерфейса задач и вызовы сценариев.
+ *
+ * Стор не хранит задачи в localStorage (это делает репозиторий) и не содержит
+ * правил сортировки/отбора — они живут в домене. Здесь только реактивное
+ * состояние экрана: выбранная вкладка, строка поиска, метка, чекбоксы.
+ */
 
+import { computed, ref } from 'vue';
 import { defineStore } from 'pinia';
-import { ref, computed } from 'vue';
-import type { Todo, Priority } from '../domain/todo';
-import { sortTodos, todosDueToday, todosDueThisWeek, filterTodos } from '../domain/todoRules';
+import type { Todo } from '../domain/todo';
+import {
+  collectTags,
+  filterTodos,
+  sortTodos,
+  todosDueThisWeek,
+  todosDueToday,
+} from '../domain/todoRules';
+import type { CreateTodoInput, UpdateTodoInput } from '../application/todoService';
 import { todoService } from '../setup/todo';
 
 export type Tab = 'search' | 'all' | 'today' | 'upcoming' | 'completed';
 
-export const useTodoStore = defineStore('todo', () => {
-  // Загруженные задачи текущего пользователя
-  const todos = ref<Todo[]>([]);
-  const currentUserId = ref<string>('');
+/** Пустая строка означает «без ограничения по метке». */
+export const ANY_TAG = '';
 
-  // UI-состояние
+export const useTodoStore = defineStore('todo', () => {
+  const todos = ref<Todo[]>([]);
+  const currentUserId = ref('');
+
   const tab = ref<Tab>('all');
   const searchQuery = ref('');
-  const searchTag = ref<string | undefined>(undefined);
+  const searchTag = ref<string>(ANY_TAG);
   const showCompletedToday = ref(false);
   const showCompletedUpcoming = ref(false);
 
-  function load(userId: string) {
+  function load(userId: string): void {
     currentUserId.value = userId;
     todos.value = todoService.load(userId);
   }
 
-  function create(input: { title: string; startDate?: string; dueDate?: string; priority?: Priority; tags?: string[] }) {
+  function reset(): void {
+    currentUserId.value = '';
+    todos.value = [];
+    searchQuery.value = '';
+    searchTag.value = ANY_TAG;
+  }
+
+  function refresh(): void {
+    todos.value = todoService.load(currentUserId.value);
+  }
+
+  function create(input: CreateTodoInput) {
     const result = todoService.create(currentUserId.value, input);
-    if (result.ok) todos.value = todoService.load(currentUserId.value);
+    if (result.ok) refresh();
     return result;
   }
 
-  function update(input: { id: string; title?: string; startDate?: string | null; dueDate?: string | null; priority?: Priority; tags?: string[] }) {
+  function update(input: UpdateTodoInput) {
     const result = todoService.update(currentUserId.value, input);
-    if (result.ok) todos.value = todoService.load(currentUserId.value);
+    if (result.ok) refresh();
     return result;
   }
 
   function toggle(id: string) {
     const result = todoService.toggle(currentUserId.value, id);
-    if (result.ok) todos.value = todoService.load(currentUserId.value);
+    if (result.ok) refresh();
     return result;
   }
 
   function remove(id: string) {
     const result = todoService.remove(currentUserId.value, id);
-    if (result.ok) todos.value = todoService.load(currentUserId.value);
+    if (result.ok) refresh();
     return result;
   }
 
-  // Список под текущую вкладку
-  const visibleTodos = computed(() => {
+  /** Задачи текущей вкладки. Текущая дата передаётся правилам аргументом. */
+  const visibleTodos = computed<Todo[]>(() => {
     const now = new Date();
     let list: Todo[] = [];
 
     switch (tab.value) {
       case 'search':
-        list = filterTodos(todos.value.filter((t) => !t.completed), searchQuery.value, searchTag.value);
+        list = filterTodos(
+          todos.value.filter((todo) => !todo.completed),
+          searchQuery.value,
+          searchTag.value,
+        );
         break;
+
       case 'all':
-        list = [...todos.value];
+        list = todos.value;
         break;
-      case 'today': {
-        let today = todosDueToday(todos.value, now);
-        if (!showCompletedToday.value) today = today.filter((t) => !t.completed);
-        list = today;
+
+      case 'today':
+        list = todosDueToday(todos.value, now);
+        if (!showCompletedToday.value) list = list.filter((todo) => !todo.completed);
         break;
-      }
-      case 'upcoming': {
-        let week = todosDueThisWeek(todos.value, now);
-        if (!showCompletedUpcoming.value) week = week.filter((t) => !t.completed);
-        list = week;
+
+      case 'upcoming':
+        list = todosDueThisWeek(todos.value, now);
+        if (!showCompletedUpcoming.value) list = list.filter((todo) => !todo.completed);
         break;
-      }
+
       case 'completed':
-        list = todos.value.filter((t) => t.completed);
+        list = todos.value.filter((todo) => todo.completed);
         break;
     }
 
     return sortTodos(list);
   });
 
-  // Все метки текущего пользователя — для выпадающего фильтра
-  const allTags = computed(() => {
-    const set = new Set<string>();
-    for (const t of todos.value) for (const tag of t.tags) set.add(tag);
-    return [...set].sort();
-  });
+  /** Все метки текущего пользователя для выпадающего фильтра. */
+  const allTags = computed<string[]>(() => collectTags(todos.value));
 
   return {
-    todos, tab, searchQuery, searchTag, showCompletedToday, showCompletedUpcoming,
-    visibleTodos, allTags,
-    load, create, update, toggle, remove,
+    todos,
+    tab,
+    searchQuery,
+    searchTag,
+    showCompletedToday,
+    showCompletedUpcoming,
+    visibleTodos,
+    allTags,
+    load,
+    reset,
+    create,
+    update,
+    toggle,
+    remove,
   };
 });

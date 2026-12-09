@@ -1,9 +1,15 @@
-// application/TodoRepository.ts
-// Контракт, который видят сценарии.
+/**
+ * Application: контракт хранилища задач.
+ *
+ * Сценарии знают только этот интерфейс и не зависят от того,
+ * где именно лежат задачи — в localStorage, в памяти или на сервере.
+ */
 
 import type { Todo } from '../domain/todo';
 
 export interface TodoRepository {
+  /** Задачи конкретного пользователя. */
   load(userId: string): Todo[];
-  save(userId: string, todos: Todo[]): void;
+  /** Сохраняет полный список задач конкретного пользователя. */
+  save(userId: string, todos: readonly Todo[]): void;
 }
