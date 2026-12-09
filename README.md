@@ -141,8 +141,7 @@ interface Todo {
 Сборка публикуется workflow `.github/workflows/deploy.yml` (GitHub Actions).
 
 1. **Settings → Pages → Build and deployment → Source** — **GitHub Actions**.
-2. Push в `lab-10` (до слияния PR) или в `main` — workflow выполнит `npm ci && npm run build`
-   и опубликует `dist`.
+2. Слить PR `lab-10` → `main`: workflow выполнит `npm ci && npm run build` и опубликует `dist`.
 3. В `vite.config.ts` задан `base: '/todo-lab10/'`, роутер использует hash-историю,
    поэтому маршруты открываются и обновляются на GitHub Pages.
 

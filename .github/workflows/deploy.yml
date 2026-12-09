@@ -2,8 +2,8 @@ name: Deploy to GitHub Pages
 
 on:
   push:
-    # lab-10 добавлена, чтобы опубликованная версия обновлялась до слияния PR.
-    branches: [main, lab-10]
+    # Публикуется принятая версия: после слияния PR в main.
+    branches: [main]
   workflow_dispatch:
 
 permissions:
