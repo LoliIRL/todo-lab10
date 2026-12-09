@@ -1,66 +1,103 @@
-// domain/todoRules.ts
-// Только чистые функции. Входной массив не мутирую.
+/**
+ * Domain: правила сортировки, отбора по датам и поиска.
+ *
+ * Все функции чистые: входной массив не изменяется, результат — новый массив.
+ * Текущее время передаётся аргументом, поэтому правило можно проверить
+ * без «часов» внутри модуля.
+ */
 
 import type { Todo } from './todo';
+import { parseLocalDate } from './todo';
 
-// Задачи без дат уходят в конец — считаю отсутствующую дату "бесконечно далёкой".
-function dateValue(iso?: string): number {
-  if (!iso) return Infinity;
-  const t = new Date(iso).getTime();
-  return Number.isNaN(t) ? Infinity : t;
+/** Задачи без даты считаем «бесконечно поздними»: они уходят в конец группы. */
+const NO_DATE = Number.POSITIVE_INFINITY;
+
+function dateRank(value?: string): number {
+  return parseLocalDate(value) ?? NO_DATE;
 }
 
-export function sortTodos(todos: Todo[]): Todo[] {
-  return [...todos].sort((a, b) => {
-    if (a.completed !== b.completed) return a.completed ? 1 : -1;
-    if (a.priority !== b.priority) return b.priority - a.priority;
-    const dueDiff = dateValue(a.dueDate) - dateValue(b.dueDate);
-    if (dueDiff !== 0) return dueDiff;
-    return dateValue(a.startDate) - dateValue(b.startDate);
-  });
+function compareTodos(a: Todo, b: Todo): number {
+  // 1. Выполненные задачи всегда ниже невыполненных.
+  if (a.completed !== b.completed) return a.completed ? 1 : -1;
+
+  // 2. Чем выше приоритет, тем раньше задача.
+  if (a.priority !== b.priority) return b.priority - a.priority;
+
+  // 3. Ближайший дедлайн раньше; задачи без дедлайна — в конце.
+  const dueA = dateRank(a.dueDate);
+  const dueB = dateRank(b.dueDate);
+  if (dueA !== dueB) return dueA < dueB ? -1 : 1;
+
+  // 4. Более раннее начало раньше; задачи без начала — в конце.
+  const startA = dateRank(a.startDate);
+  const startB = dateRank(b.startDate);
+  if (startA !== startB) return startA < startB ? -1 : 1;
+
+  return 0;
+}
+
+/** Порядок: невыполненные → выполненные, приоритет ↓, дедлайн ↑, начало ↑. */
+export function sortTodos(todos: readonly Todo[]): Todo[] {
+  return [...todos].sort(compareTodos);
+}
+
+/** Понедельник текущей календарной недели, 00:00 локального времени. */
+export function startOfWeek(now: Date): Date {
+  const start = new Date(now);
+  start.setHours(0, 0, 0, 0);
+  const day = start.getDay(); // 0 — воскресенье
+  const daysFromMonday = day === 0 ? 6 : day - 1;
+  start.setDate(start.getDate() - daysFromMonday);
+  return start;
 }
 
 function isSameLocalDay(iso: string, now: Date): boolean {
-  const d = new Date(iso);
+  const date = new Date(iso);
   return (
-    d.getFullYear() === now.getFullYear() &&
-    d.getMonth() === now.getMonth() &&
-    d.getDate() === now.getDate()
+    date.getFullYear() === now.getFullYear() &&
+    date.getMonth() === now.getMonth() &&
+    date.getDate() === now.getDate()
   );
 }
 
-function getWeekRange(now: Date): { start: Date; end: Date } {
-  const start = new Date(now);
-  const day = start.getDay();
-  const diffToMonday = day === 0 ? 6 : day - 1;
-  start.setDate(start.getDate() - diffToMonday);
-  start.setHours(0, 0, 0, 0);
-
-  const end = new Date(start);
-  end.setDate(end.getDate() + 6);
-  end.setHours(23, 59, 59, 999);
-
-  return { start, end };
+/** Задачи с дедлайном в текущий календарный день (только дедлайн, местное время). */
+export function todosDueToday(todos: readonly Todo[], now: Date): Todo[] {
+  return todos.filter((todo) => todo.dueDate !== undefined && isSameLocalDay(todo.dueDate, now));
 }
 
-export function todosDueToday(todos: Todo[], now: Date): Todo[] {
-  return todos.filter((t) => t.dueDate && isSameLocalDay(t.dueDate, now));
-}
+/**
+ * Задачи с дедлайном на текущей неделе: с понедельника по воскресенье,
+ * включая уже прошедшие дни этой недели.
+ */
+export function todosDueThisWeek(todos: readonly Todo[], now: Date): Todo[] {
+  const from = startOfWeek(now);
+  const to = new Date(from);
+  to.setDate(to.getDate() + 7); // правая граница не включается
 
-export function todosDueThisWeek(todos: Todo[], now: Date): Todo[] {
-  const { start, end } = getWeekRange(now);
-  return todos.filter((t) => {
-    if (!t.dueDate) return false;
-    const d = new Date(t.dueDate).getTime();
-    return !Number.isNaN(d) && d >= start.getTime() && d <= end.getTime();
+  return todos.filter((todo) => {
+    const time = parseLocalDate(todo.dueDate);
+    return time !== undefined && time >= from.getTime() && time < to.getTime();
   });
 }
 
-export function filterTodos(todos: Todo[], query: string, tag?: string): Todo[] {
-  const q = query.trim().toLowerCase();
-  return todos.filter((t) => {
-    const matchesQuery = !q || t.title.toLowerCase().includes(q);
-    const matchesTag = !tag || t.tags.includes(tag);
+/** Поиск по названию и метке: условия применяются совместно. */
+export function filterTodos(todos: readonly Todo[], query: string, tag?: string): Todo[] {
+  const normalizedQuery = query.trim().toLowerCase();
+  const normalizedTag = tag?.trim().toLowerCase();
+
+  return todos.filter((todo) => {
+    const matchesQuery = !normalizedQuery || todo.title.toLowerCase().includes(normalizedQuery);
+    const matchesTag =
+      !normalizedTag || todo.tags.some((item) => item.toLowerCase() === normalizedTag);
     return matchesQuery && matchesTag;
   });
+}
+
+/** Метки текущего пользователя — для выпадающего фильтра. */
+export function collectTags(todos: readonly Todo[]): string[] {
+  const tags = new Set<string>();
+  for (const todo of todos) {
+    for (const tag of todo.tags) tags.add(tag);
+  }
+  return [...tags].sort((a, b) => a.localeCompare(b, 'ru'));
 }

@@ -6,6 +6,7 @@ import TodoPage from '../pages/TodoPage.vue';
 import AboutPage from '../pages/AboutPage.vue';
 
 const router = createRouter({
+  // Hash-история работает на GitHub Pages без настройки сервера.
   history: createWebHashHistory(),
   routes: [
     { path: '/', redirect: '/todos' },
@@ -13,12 +14,13 @@ const router = createRouter({
     { path: '/register', component: RegisterPage },
     { path: '/todos', component: TodoPage, meta: { requiresAuth: true } },
     { path: '/about', component: AboutPage },
+    { path: '/:pathMatch(.*)*', redirect: '/todos' },
   ],
 });
 
 router.beforeEach((to, _from, next) => {
   const userStore = useUserStore();
-  const isAuthenticated = !!userStore.currentUser;
+  const isAuthenticated = Boolean(userStore.currentUser);
 
   if (to.meta.requiresAuth && !isAuthenticated) {
     next('/login');

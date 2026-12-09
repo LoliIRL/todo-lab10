@@ -1,35 +1,52 @@
+/**
+ * Presentation: аккаунты пользователей.
+ *
+ * Логика авторизации осталась учебной, как в лабе №9: список пользователей и
+ * текущая сессия. Состояние входа сохраняет pinia-plugin-persistedstate под
+ * ключом `user` — тем же, что был в лабе №9, поэтому существующие аккаунты
+ * и сессия продолжают работать.
+ */
+
 import { defineStore } from 'pinia';
-import { ref } from 'vue';
 
 export interface User {
   id: string;
-  username: string;
+  email: string;
+  password: string;
 }
 
-export const useUserStore = defineStore('user', () => {
-  const stored = localStorage.getItem('auth-user');
-  const currentUser = ref<User | null>(stored ? JSON.parse(stored) : null);
+interface UserState {
+  users: User[];
+  currentUser: User | null;
+}
 
-  // Нижнее подчеркивание в начале переменной говорит TypeScript: "я знаю, что она не используется, не ругайся".
-  function login(username: string, _password?: string) {
-    const user: User = { id: 'user-' + username, username };
-    currentUser.value = user;
-    localStorage.setItem('auth-user', JSON.stringify(user));
-  }
+export const useUserStore = defineStore('user', {
+  state: (): UserState => ({
+    users: [],
+    currentUser: null,
+  }),
 
-  function register(username: string, _password?: string) {
-    const users = JSON.parse(localStorage.getItem('users') || '[]');
-    if (!users.includes(username)) {
-      users.push(username);
-      localStorage.setItem('users', JSON.stringify(users));
-    }
-    login(username); 
-  }
+  actions: {
+    register(email: string, password: string): void {
+      if (this.users.some((user) => user.email === email)) {
+        throw new Error('Пользователь с таким email уже существует');
+      }
 
-  function logout() {
-    currentUser.value = null;
-    localStorage.removeItem('auth-user');
-  }
+      this.users.push({ id: Date.now().toString(), email, password });
+    },
 
-  return { currentUser, login, register, logout };
+    login(email: string, password: string): void {
+      const user = this.users.find((item) => item.email === email && item.password === password);
+      if (!user) throw new Error('Неверный email или пароль');
+
+      this.currentUser = user;
+    },
+
+    logout(): void {
+      this.currentUser = null;
+    },
+  },
+
+  // Ключ совпадает с лабораторной №9, поэтому аккаунты и вход не теряются.
+  persist: { key: 'user' },
 });
